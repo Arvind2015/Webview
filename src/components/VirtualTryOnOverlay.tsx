@@ -20,6 +20,9 @@ interface ProductInfo {
   title: string;
 }
 
+// ScraperAPI key (5,000 requests/month on free tier)
+const SCRAPER_API_KEY = '9f6cc834f0318800d72a9d2eb53a4414';
+
 function getOrigin(url: string): string {
   const match = url.match(/^(https?:\/\/[^/]+)/i);
   return match ? match[1] : '';
@@ -30,34 +33,12 @@ function getHostname(url: string): string {
   return match ? match[1].toLowerCase() : '';
 }
 
-// Sites that need allorigins proxy to bypass bot protection
-const SITES_NEEDING_PROXY = ['zara.com'];
-
-// ASOS blocks all fetches — extract info from URL structure instead
-const ASOS_URL_REGEX = /asos\.com\/([^/]+)\/([^/]+)\/prd\/(\d+)/i;
+// Sites that need ScraperAPI to bypass bot protection
+const SITES_NEEDING_PROXY = ['asos.com', 'zara.com'];
 
 function needsProxy(url: string): boolean {
   const hostname = getHostname(url);
   return SITES_NEEDING_PROXY.some(site => hostname.includes(site));
-}
-
-function isAsos(url: string): boolean {
-  return url.toLowerCase().includes('asos.com');
-}
-
-function parseAsosUrl(url: string): ProductInfo | null {
-  const match = url.match(ASOS_URL_REGEX);
-  if (!match) {
-    return null;
-  }
-  const [, , slug, productId] = match;
-  const colourMatch = url.match(/colourWayId-(\d+)/i);
-  const imageId = colourMatch ? colourMatch[1] : productId;
-  const imageUrl = `https://images.asos-media.com/products/${slug}/${imageId}-1-?$n_640w$`;
-  const title = slug
-    .replace(/-/g, ' ')
-    .replace(/\b\w/g, (c: string) => c.toUpperCase());
-  return {imageUrl, title};
 }
 
 function normalizeImageUrl(url: string): string {
@@ -214,35 +195,29 @@ async function extractProductFromHtml(
 async function extractProduct(url: string): Promise<ProductInfo | null> {
   console.log('[VirtualTryOn] Extracting from URL:', url);
 
-  // ASOS: parse URL directly (blocks all server-side fetches)
-  if (isAsos(url)) {
-    console.log('[VirtualTryOn] ASOS detected, parsing URL');
-    const result = parseAsosUrl(url);
-    console.log('[VirtualTryOn] ASOS result:', JSON.stringify(result));
-    return result;
-  }
-
   try {
     let html: string;
-    const headers = {
-      'User-Agent':
-        'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-      Accept:
-        'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-    };
 
     if (needsProxy(url)) {
-      console.log('[VirtualTryOn] Using allorigins proxy');
-      const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+      // Use ScraperAPI for sites with bot protection (ASOS, Zara)
+      console.log('[VirtualTryOn] Using ScraperAPI');
+      const proxyUrl = `https://api.scraperapi.com?api_key=${SCRAPER_API_KEY}&url=${encodeURIComponent(url)}&render=true&country_code=uk`;
       const response = await fetch(proxyUrl);
-      console.log('[VirtualTryOn] Proxy response status:', response.status);
+      console.log('[VirtualTryOn] ScraperAPI response status:', response.status);
       if (!response.ok) {
-        throw new Error(`Proxy fetch failed: ${response.status}`);
+        throw new Error(`ScraperAPI fetch failed: ${response.status}`);
       }
       html = await response.text();
     } else {
+      // Direct fetch for other sites (M&S, etc.)
       console.log('[VirtualTryOn] Direct fetch');
+      const headers = {
+        'User-Agent':
+          'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+        Accept:
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      };
       const response = await fetch(url, {headers, redirect: 'follow'});
       console.log('[VirtualTryOn] Response status:', response.status);
       if (!response.ok) {
@@ -253,9 +228,19 @@ async function extractProduct(url: string): Promise<ProductInfo | null> {
 
     console.log('[VirtualTryOn] HTML length:', html.length);
     console.log('[VirtualTryOn] Has og:image:', html.includes('og:image'));
-    console.log('[VirtualTryOn] Has JSON-LD:', html.includes('application/ld+json'));
+    console.log(
+      '[VirtualTryOn] Has JSON-LD:',
+      html.includes('application/ld+json'),
+    );
     const result = await extractProductFromHtml(html);
     console.log('[VirtualTryOn] Extraction result:', JSON.stringify(result));
+
+    // For protected sites, proxy the image through weserv.nl (free image proxy)
+    if (result && needsProxy(url)) {
+      result.imageUrl = `https://images.weserv.nl/?url=${encodeURIComponent(result.imageUrl)}&w=640`;
+      console.log('[VirtualTryOn] Proxied image URL:', result.imageUrl);
+    }
+
     return result;
   } catch (error) {
     console.log('[VirtualTryOn] Fetch error:', error);
@@ -313,11 +298,6 @@ const VirtualTryOnOverlay: React.FC<Props> = ({url, brandColor, onClose}) => {
             <Image
               source={{
                 uri: product.imageUrl,
-                headers: {
-                  'User-Agent':
-                    'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-                  Referer: getOrigin(url) + '/',
-                },
               }}
               style={styles.productImage}
               resizeMode="contain"
