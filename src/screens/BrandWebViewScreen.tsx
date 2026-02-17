@@ -84,10 +84,10 @@ const BrandWebViewScreen: React.FC<Props> = ({route, navigation}) => {
           onNavigationStateChange={handleNavigationStateChange}
           onMessage={handleMessage}
           injectedJavaScript={URL_TRACKING_JS}
-          userAgent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
           javaScriptEnabled={true}
           domStorageEnabled={true}
           thirdPartyCookiesEnabled={true}
+          incognito={true}
           style={styles.webview}
         />
         {loading && (
