@@ -1,0 +1,12 @@
+node_modules/
+.gradle/
+.idea/
+build/
+android/app/build/
+android/.gradle/
+ios/Pods/
+ios/build/
+.metro-health-check*
+*.hprof
+*.log
+.env
